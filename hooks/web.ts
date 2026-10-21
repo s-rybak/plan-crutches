@@ -261,6 +261,7 @@ export function buildSnapshot(args: {
   lang: Lang
   summaryLimit: number
   cwd: string
+  projectRoot?: string
   notice?: WebNotice
   nowMs: number
 }): WebSnapshot {
@@ -280,6 +281,7 @@ export function buildSnapshot(args: {
     lang: args.lang,
     summaryLimit: args.summaryLimit,
     cwd: args.cwd,
+    ...(args.projectRoot ? { projectRoot: args.projectRoot } : {}),
     ...(args.notice ? { notice: args.notice } : {}),
     generatedAt: new Date(args.nowMs).toISOString(),
     protocol: WEB_PROTOCOL,

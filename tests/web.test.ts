@@ -107,9 +107,11 @@ describe('web bridge helpers', () => {
       lang: 'uk',
       summaryLimit: 9000,
       cwd: '/tmp/project',
+      projectRoot: '/tmp/main',
       nowMs: 0,
     })
     expect(snapshot.lang).toBe('uk')
+    expect(snapshot.projectRoot).toBe('/tmp/main')
     expect(snapshot.diagram.status).toBe('idle')
     expect(snapshot.generatedAt).toBe('1970-01-01T00:00:00.000Z')
     expect(snapshot.protocol).toBe(WEB_PROTOCOL)
@@ -126,5 +128,6 @@ describe('web bridge helpers', () => {
     expect(bare.versions).toEqual([])
     expect(bare.compare).toBeUndefined()
     expect(bare.viewing).toBeUndefined()
+    expect(bare.projectRoot).toBeUndefined()
   })
 })

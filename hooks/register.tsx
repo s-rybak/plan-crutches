@@ -54,6 +54,8 @@ import { applySummary, extractJson, normalizePlan, parsePlan, planFromMarkdown, 
 import { renderPane, withoutKeys } from './pane'
 import type { PaneActions, PaneModel } from './pane'
 import { bodiesFile, projectDir, recordsDir, reviewFile, versionFile } from './paths'
+import { bestRoot, otherWorktrees, parseWorktreeList } from './root'
+import type { RootScore } from './root'
 import type { SelectableProps } from './select'
 import {
   BODY_SYSTEM,
@@ -473,6 +475,7 @@ async function buildWebSnapshot($: EngineInterface): Promise<WebSnapshot> {
     lang: ui.lang,
     summaryLimit: options.summaryLimit,
     cwd,
+    ...(review.projectRoot ? { projectRoot: review.projectRoot } : {}),
     ...(notice ? { notice } : {}),
     nowMs: await $.clock.now(),
   })
@@ -947,6 +950,7 @@ async function receivePlan($: EngineInterface, incoming: Incoming): Promise<numb
   const built = incoming.prebuilt ?? (await buildPlan($, markdown))
   const plan = built.plan
   if (!isDemo && !incoming.prebuilt) applyTask(plan, await read($, taskAtom))
+  const projectRoot = isDemo ? undefined : await findProjectRoot($, plan, await sessionCwd($))
   const version = isRevision ? review.version + 1 : 1
   const now = await isoNow($)
   const source: VersionSource = incoming.source ?? 'received'
@@ -999,6 +1003,7 @@ async function receivePlan($: EngineInterface, incoming: Incoming): Promise<numb
     history: [...(isRevision ? current.history : []), line],
     ...(planFilePath ? { planFilePath } : {}),
     ...(recordPath ? { recordPath } : {}),
+    ...(projectRoot ? { projectRoot } : {}),
     ...(isRevision && current.diagramSvgPath ? { diagramSvgPath: current.diagramSvgPath } : {}),
     ...(isDemo ? { isDemo: true } : {}),
   }))
@@ -1109,7 +1114,46 @@ async function loadFile($: EngineInterface, path: string): Promise<void> {
 /** The project folder the plan's paths are relative to (the demo has its own). */
 async function projectBase($: EngineInterface): Promise<string> {
   const review = await read($, reviewAtom)
-  return review.isDemo ? `${$.plugin.root}/fixtures/demo-src` : await $.session.cwd()
+  if (review.isDemo) return `${$.plugin.root}/fixtures/demo-src`
+  if (review.projectRoot) return review.projectRoot
+  // A review stored before the mod looked for the root: find it once now.
+  const [cwd, plan] = await Promise.all([sessionCwd($), read($, planAtom)])
+  if (!plan || !cwd) return cwd
+  const root = await findProjectRoot($, plan, cwd)
+  await update($, reviewAtom, current => ({ ...current, projectRoot: root }))
+  return root
+}
+
+const ROOT_CHECK_LIMIT = 40
+
+/**
+ * The folder the plan's paths point into. A session forked into a git
+ * worktree may plan files that only another worktree of the repository
+ * holds (the main checkout, most often): the worktree holding the most of
+ * the planned existing files wins, the session folder on a tie.
+ */
+async function findProjectRoot($: EngineInterface, plan: PlanModel, cwd: string): Promise<string> {
+  const paths = plan.files
+    .filter(file => file.status !== 'new' && !file.path.includes('..'))
+    .map(file => file.path)
+    .slice(0, ROOT_CHECK_LIMIT)
+  if (!cwd || paths.length === 0) return cwd
+  let worktrees: string[] = []
+  try {
+    const ran = await $.process.run(['git', 'worktree', 'list', '--porcelain'], { cwd, timeoutMs: 10_000 })
+    if (ran.exitCode === 0) worktrees = otherWorktrees(cwd, parseWorktreeList(ran.stdout))
+  } catch {
+    worktrees = []
+  }
+  if (worktrees.length === 0) return cwd
+  const scores: RootScore[] = []
+  for (const dir of [cwd, ...worktrees]) {
+    const found = await Promise.all(paths.map(path => $.fs.exists(`${dir}/${path}`).catch(() => false)))
+    scores.push({ dir, present: found.filter(Boolean).length })
+  }
+  const root = bestRoot(cwd, scores)
+  if (root !== cwd) $.ui.log(`plan-crutches: the planned files are read from ${root}, not from ${cwd}`, { to: 'debug' })
+  return root
 }
 
 /** Reads one project file for a prompt; null when it is missing or unreadable. */

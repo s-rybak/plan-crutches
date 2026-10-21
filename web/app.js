@@ -303,6 +303,8 @@ function renderHeader() {
   const themeLabel = L(`theme_${ui.theme}`)
   // The record path is long: it takes a line of its own under the badges, so the Submit button stays on the first line.
   const record = review.recordPath ? `<div class="record" title="${escapeHtml(review.recordPath)}">${L('recorded')}: <span class="path">${escapeHtml(review.recordPath.replace(`${state.cwd}/`, ''))}</span></div>` : ''
+  // When the planned files live in another worktree of the repository, the header names that folder.
+  const root = state.projectRoot && state.projectRoot !== state.cwd ? `<div class="record" title="${escapeHtml(L('projectRootTitle', { cwd: state.cwd }))}">${L('projectRoot')}: <span class="path">${escapeHtml(state.projectRoot)}</span></div>` : ''
   const okCount = plan && plan.files.length ? `<span class="badge ok${okCountOf(plan) === plan.files.length ? ' done' : ''}" title="${L('okTitle')}">${L('okCount', { n: okCountOf(plan), m: plan.files.length })}</span>` : ''
   return (
     `<header class="top">` +
@@ -323,6 +325,7 @@ function renderHeader() {
     action +
     `</div>` +
     record +
+    root +
     `</header>`
   )
 }

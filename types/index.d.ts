@@ -50,6 +50,8 @@ export type Review = {
   isDemo?: boolean
   /** The version in which the user last edited the summary text; the plan file holds the edit. */
   summaryEditedInVersion?: number
+  /** The folder the plan's paths point into: another worktree of the repository when it holds the planned files and the session folder does not. */
+  projectRoot?: string
 }
 
 export type ReviewComment = {
@@ -288,6 +290,8 @@ export type WebSnapshot = {
   lang: Lang
   summaryLimit: number
   cwd: string
+  /** The folder the planned files are read from, when it is known; the server serves `/project/` from it. */
+  projectRoot?: string
   notice?: WebNotice
   generatedAt: string
   /** The shape of this state and of the actions the mod understands; the page warns when its own number differs. */

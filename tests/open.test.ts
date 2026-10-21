@@ -32,6 +32,9 @@ const NEWEST_PATH = `${PLANS_DIR}/newest-plan.md`
 const LOCKED_PATH = `${CWD}/locked.md`
 /** Where the mod keeps this project's review files. */
 const DIR = projectDir(HOME, CWD)
+/** The main worktree of the repository the session's worktree belongs to. */
+const MAIN = '/work/main'
+const PLANNED_EXISTING = ['src/auth/user.ts', 'src/api/routes.ts', 'src/legacy/tokens.ts']
 const storedNow = (written: Record<string, string>) => parseStoredText(written[reviewFile(DIR)] ?? '')
 
 /** The plans folder as the engine lists it: the newest plan last changed, beside an older plan, a folder and a text file. */
@@ -94,7 +97,10 @@ Add a logout button to the header.
  * but cannot be read, and answers for the calls the command makes. Nothing
  * touches the disk.
  */
-function beneath(on: On, plans: readonly FolderEntry[] = PLANS): { data: Record<string, unknown>; written: Record<string, string> } {
+/** Another worktree of the session's repository: its folder, the planned files it holds, and whether the session folder holds them too. */
+type Elsewhere = { main: string; holds: readonly string[]; alsoHere?: boolean }
+
+function beneath(on: On, plans: readonly FolderEntry[] = PLANS, elsewhere?: Elsewhere): { data: Record<string, unknown>; written: Record<string, string> } {
   mock.clock(on)
   mock.env(on, { HOME })
   const data: Record<string, unknown> = {}
@@ -115,7 +121,16 @@ function beneath(on: On, plans: readonly FolderEntry[] = PLANS): { data: Record<
   on('session.id', async () => ({ value: SESSION }))
   on('command.register', async () => ({ value: { command: 'plan-review' } }))
   on('agent.register', async () => ({ value: { agent: 'plan-crutches:diagram' } }))
-  on('fs.exists', async (_$, e) => ({ value: e.path in files || e.path === LOCKED_PATH || e.path in written || (e.path === PLANS_DIR && plans.length > 0) }))
+  const planned = (path: string): boolean =>
+    elsewhere !== undefined && elsewhere.holds.some(one => path === `${elsewhere.main}/${one}` || (elsewhere.alsoHere === true && path === `${CWD}/${one}`))
+  on('fs.exists', async (_$, e) => ({ value: e.path in files || e.path === LOCKED_PATH || e.path in written || (e.path === PLANS_DIR && plans.length > 0) || planned(e.path) }))
+  if (elsewhere) {
+    on('process.run', async (_$, e) => {
+      const list = e.argv.join(' ') === 'git worktree list --porcelain' && e.init?.cwd === CWD
+      const stdout = list ? `worktree ${elsewhere.main}\nHEAD 1111111\nbranch refs/heads/main\n\nworktree ${CWD}\nHEAD 2222222\nbranch refs/heads/claude/x\n\n` : ''
+      return { value: { exitCode: list ? 0 : 1, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    })
+  }
   on('fs.list', async (_$, e) => (e.path === PLANS_DIR && plans.length > 0 ? { value: listed } : { deny: `ENOENT: no such directory ${e.path}` }))
   on('fs.read', async (_$, e) => {
     if (e.path === LOCKED_PATH) return { deny: 'EACCES: permission denied' }
@@ -289,5 +304,28 @@ describe('a plan found without a path', () => {
     expect(none.text ?? '').toContain('no plan found')
     expect(none.text ?? '').toContain('/plan-review open <path>')
     expect(storedNow(written)).toBe(null)
+  })
+})
+
+describe('the folder the planned files are read from', () => {
+  test('is the worktree that holds the planned files when the session folder does not', async ($, on) => {
+    const { written } = beneath(on, PLANS, { main: MAIN, holds: PLANNED_EXISTING })
+    const ran = await $.command.run({ command: 'plan-review', args: `open ${FIXTURE}`, ...RUN })
+    expect(ran.text ?? '').toContain('plan v1 opened')
+    const stored = storedNow(written)
+    expect(stored?.cwd).toBe(CWD)
+    expect(stored?.review.projectRoot).toBe(MAIN)
+  })
+
+  test('stays the session folder when it holds the planned files too', async ($, on) => {
+    const { written } = beneath(on, PLANS, { main: MAIN, holds: PLANNED_EXISTING, alsoHere: true })
+    await $.command.run({ command: 'plan-review', args: `open ${FIXTURE}`, ...RUN })
+    expect(storedNow(written)?.review.projectRoot).toBe(CWD)
+  })
+
+  test('stays the session folder when git names no other worktree', async ($, on) => {
+    const { written } = beneath(on)
+    await $.command.run({ command: 'plan-review', args: `open ${FIXTURE}`, ...RUN })
+    expect(storedNow(written)?.review.projectRoot).toBe(CWD)
   })
 })

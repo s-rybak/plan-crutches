@@ -131,6 +131,12 @@ function setState(next) {
   broadcast()
 }
 
+/** The folder `/project/` serves: the one the mod's state names (the worktree that holds the planned files), else the one this server was started for. */
+function projectDir() {
+  const named = state.projectRoot
+  return typeof named === 'string' && path.isAbsolute(named) ? named : PROJECT_DIR
+}
+
 function insideDir(dir, target) {
   const relative = path.relative(dir, target)
   return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative)
@@ -412,7 +418,7 @@ async function handle(req, res) {
 
   if (pathname.startsWith('/project/')) {
     if (!authorized(req, url)) return send(res, 401, 'bad token')
-    return serveFile(res, PROJECT_DIR, pathname.slice('/project/'.length))
+    return serveFile(res, projectDir(), pathname.slice('/project/'.length))
   }
 
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'method not allowed')

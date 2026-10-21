@@ -85,6 +85,16 @@ test('serves the page, syncs state and relays actions', async () => {
     assert.ok(outside.status === 403 || outside.status === 404)
     const inside = await fetch(`${base}/project/README.md?t=testtoken`)
     assert.equal(inside.status, 200)
+
+    // The state may name the folder the planned files live in: /project/ then serves that folder.
+    const named = await fetch(`${base}/api/state`, { method: 'POST', headers, body: JSON.stringify({ projectRoot: here }) })
+    assert.equal(named.status, 200)
+    assert.equal((await fetch(`${base}/project/server.node.mjs?t=testtoken`)).status, 200)
+    assert.equal((await fetch(`${base}/project/README.md?t=testtoken`)).status, 404)
+    assert.ok([403, 404].includes((await fetch(`${base}/project/../README.md?t=testtoken`)).status))
+    const relative = await fetch(`${base}/api/state`, { method: 'POST', headers, body: JSON.stringify({ projectRoot: 'tests' }) })
+    assert.equal(relative.status, 200)
+    assert.equal((await fetch(`${base}/project/README.md?t=testtoken`)).status, 200)
     const traversal = await fetch(`${base}/..%2F..%2Fetc%2Fpasswd`)
     assert.ok(traversal.status === 403 || traversal.status === 404)
 
