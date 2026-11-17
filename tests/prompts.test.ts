@@ -156,6 +156,23 @@ describe('prompts', () => {
     expect(approvePrompt(2, { summaryEdited: true })).toContain('Read the plan file again')
   })
 
+  test('the revision prompt quotes the text each comment was written on, for the whole plan too', async () => {
+    const plan = demoPlan()
+    const comments = [
+      { id: '1', target: { selection: 'Sessions refresh\n   ten minutes before expiry.' }, text: 'Make it five.', createdInVersion: 1 },
+      { id: '2', target: {}, text: 'Keep it smaller.', createdInVersion: 1 },
+      { id: '3', target: { path: 'src/auth/session.ts', symbol: 'refreshSession', selection: 'Promise<Session>' }, text: 'Return a Result type.', createdInVersion: 1 },
+      { id: '4', target: { path: 'src/auth/session.ts', selection: 'x'.repeat(700) }, text: 'Too long.', createdInVersion: 1 },
+      { id: '5', target: { selection: '  \n ' }, text: 'No quote here.', createdInVersion: 1 },
+    ]
+    const prompt = revisionPrompt(plan, comments, 1)
+    expect(prompt).toContain(
+      'Comments on the whole plan:\n- [selected text: "Sessions refresh ten minutes before expiry."] Make it five.\n- Keep it smaller.\n- No quote here.',
+    )
+    expect(prompt).toContain('  - [symbol refreshSession; selected text: "Promise<Session>"] Return a Result type.')
+    expect(prompt).toContain(`  - [selected text: "${'x'.repeat(600)}…"] Too long.`)
+  })
+
   test('the record lists answered questions with their context', async () => {
     const plan = demoPlan()
     const record = renderRecord({

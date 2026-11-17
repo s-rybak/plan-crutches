@@ -99,7 +99,7 @@ import {
 } from './persist'
 import { PANE_ID, bodyKey, newId } from './state'
 import { buildSavedVersion, keepOkMarks, parseSavedVersion, pathsUnderFolder, serializeVersion, versionEntry } from './versions'
-import { buildSnapshot, openCommands, pageUrl, parseAction, parseServerLine, parseTarget, splitLines } from './web'
+import { buildSnapshot, isBrowserPaneHidden, openCommands, pageUrl, parseAction, parseServerLine, parseTarget, showsBrowserPane, splitLines } from './web'
 import type { WebAction } from './web'
 
 type OpenIn = 'auto' | 'system' | 'none'
@@ -669,6 +669,42 @@ async function restoreReview($: EngineInterface, found: StoredFound): Promise<'r
   return 'restored'
 }
 
+/**
+ * Shows the page in the desktop app's Browser pane. False when there is no
+ * such pane, when it refused the page, or when the pane stayed out of view:
+ * the pane loads a page while it is hidden, so a load alone shows nothing and
+ * the caller opens the system browser instead.
+ */
+async function openInBrowserPane($: EngineInterface, url: string): Promise<boolean> {
+  try {
+    const result = await $.mcp.call('Claude_Browser', 'navigate', { url })
+    if (result.isError) {
+      $.ui.log(`plan-crutches: the browser pane refused the page: ${JSON.stringify(result.content).slice(0, 300)}`, { to: 'debug' })
+      return false
+    }
+  } catch (error) {
+    $.ui.log(`plan-crutches: no browser pane for the page: ${String(error)}`, { to: 'debug' })
+    return false
+  }
+  try {
+    const shown = await $.mcp.call('ccd_view', 'show_pane', { pane: 'preview' })
+    if (!shown.isError && showsBrowserPane(shown.content)) return true
+    $.ui.log(`plan-crutches: the browser pane was not brought into view: ${JSON.stringify(shown.content).slice(0, 300)}`, { to: 'debug' })
+  } catch (error) {
+    $.ui.log(`plan-crutches: could not bring the browser pane into view: ${String(error)}`, { to: 'debug' })
+  }
+  try {
+    const tabs = await $.mcp.call('Claude_Browser', 'tabs_context')
+    if (!tabs.isError && isBrowserPaneHidden(tabs.content)) {
+      $.ui.log('plan-crutches: the browser pane holds the page but is hidden', { to: 'debug' })
+      return false
+    }
+  } catch {
+    // An app without this tool cannot say; the page loaded, which is all there is to know.
+  }
+  return true
+}
+
 async function openWeb($: EngineInterface, open: boolean): Promise<string | undefined> {
   const handle = await ensureServer($)
   if (!handle) {
@@ -678,15 +714,7 @@ async function openWeb($: EngineInterface, open: boolean): Promise<string | unde
   }
   const url = pageUrl(handle.url, handle.token)
   if (!open || options.openIn === 'none') return url
-  if (options.openIn === 'auto') {
-    try {
-      const result = await $.mcp.call('Claude_Browser', 'navigate', { url })
-      if (!result.isError) return url
-      $.ui.log(`plan-crutches: the browser pane refused the page: ${JSON.stringify(result.content).slice(0, 300)}`, { to: 'debug' })
-    } catch (error) {
-      $.ui.log(`plan-crutches: no browser pane for the page: ${String(error)}`, { to: 'debug' })
-    }
-  }
+  if (options.openIn === 'auto' && (await openInBrowserPane($, url))) return url
   for (const argv of openCommands(url)) {
     try {
       const ran = await $.process.run(argv, { timeoutMs: 15000 })

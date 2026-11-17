@@ -213,6 +213,26 @@ export function pageUrl(baseUrl: string, token: string): string {
   return `${baseUrl}/?t=${encodeURIComponent(token)}`
 }
 
+/** The text of an MCP tool result: its text blocks, one per line. */
+function resultText(content: readonly unknown[]): string {
+  return content.map(block => (isRecord(block) && typeof block.text === 'string' ? block.text : '')).join('\n')
+}
+
+/**
+ * Whether the desktop app says its Browser pane is in view, from the result of
+ * its `show_pane` tool: the layout it reports lists the pane among the open
+ * ones. The pane loads a page while it is hidden, so only this says the user
+ * sees the page.
+ */
+export function showsBrowserPane(content: readonly unknown[]): boolean {
+  return /"open_panes"\s*:\s*\[[^\]]*"preview"/.test(resultText(content))
+}
+
+/** Whether the Browser pane's `tabs_context` result says the pane is hidden. */
+export function isBrowserPaneHidden(content: readonly unknown[]): boolean {
+  return /\bpane is (currently )?hidden\b/i.test(resultText(content))
+}
+
 /** The commands that open a URL, one per platform; the first that exits 0 wins. */
 export function openCommands(url: string): string[][] {
   return [

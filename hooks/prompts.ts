@@ -282,12 +282,26 @@ export function importCandidates(fromPath: string, spec: string): string[] {
   return candidates.filter(path => !path.includes('//'))
 }
 
-function commentLine(comment: ReviewComment): string {
+/** How much of the selected text a revision prompt quotes for one comment. */
+const SELECTION_QUOTE_LIMIT = 600
+
+/**
+ * What a comment is about beyond its file: the symbol and the text the user
+ * selected when writing it, on one line. A comment on the whole plan has no
+ * file and no symbol, so the selection is all that says which part it means.
+ */
+function commentContext(target: CommentTarget): string {
   const where: string[] = []
-  if (comment.target.symbol) where.push(`symbol ${comment.target.symbol}`)
-  if (comment.target.selection) where.push(`selected code: "${comment.target.selection.slice(0, 300).replace(/\s+/g, ' ')}"`)
-  const prefix = where.length ? `[${where.join('; ')}] ` : ''
-  return `  - ${prefix}${comment.text}`
+  if (target.symbol) where.push(`symbol ${target.symbol}`)
+  if (target.selection) {
+    const flat = target.selection.replace(/\s+/g, ' ').trim()
+    if (flat) where.push(`selected text: "${flat.length > SELECTION_QUOTE_LIMIT ? `${flat.slice(0, SELECTION_QUOTE_LIMIT)}…` : flat}"`)
+  }
+  return where.length ? `[${where.join('; ')}] ` : ''
+}
+
+function commentLine(comment: ReviewComment): string {
+  return `  - ${commentContext(comment.target)}${comment.text}`
 }
 
 /** What the review adds to a revision or approval prompt beyond the comments. */
@@ -316,7 +330,7 @@ export function revisionPrompt(plan: PlanModel, comments: readonly ReviewComment
   ]
   if (notes.summaryEdited) sections.push(summaryEditedNote())
   if (planLevel.length) {
-    sections.push('Comments on the whole plan:\n' + planLevel.map(one => `- ${one.text}`).join('\n'))
+    sections.push('Comments on the whole plan:\n' + planLevel.map(one => `- ${commentContext(one.target)}${one.text}`).join('\n'))
   }
   if (byPath.size) {
     const blocks: string[] = []
